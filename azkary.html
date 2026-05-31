@@ -90,6 +90,23 @@
     --border: #3A3127;
   }
 
+  /* Олива — землистая олива и мёд. Зелёный и жёлтый, но приглушённые,
+     бумажные, без кича: оливковая роща, старый гербарий. */
+  html[data-theme="olive"] {
+    --bg: #EEECDC;
+    --surface: #FAF8EE;
+    --ink: #25271C;
+    --ink-muted: #767253;
+    --accent: #65713A;
+    --accent-soft: #E2E3C8;
+    --gold: #A88A38;
+    --success: #566B3C;
+    --success-soft: #DCE5C4;
+    --error: #8E4030;
+    --error-soft: #EEDDD0;
+    --border: #DDDBC0;
+  }
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: var(--bg); }
   body {
@@ -1354,6 +1371,7 @@ const THEMES = [
   { id: 'cream',    label: 'Кремовая', bg: '#F5EFE3', swatch: ['#F5EFE3', '#8B5E34', '#B5895A'] },
   { id: 'dawn',     label: 'Заря',     bg: '#F7EBE4', swatch: ['#F7EBE4', '#A65A4C', '#BE8A6C'] },
   { id: 'twilight', label: 'Сумерки',  bg: '#EEE8EC', swatch: ['#EEE8EC', '#7C5E78', '#A98BA0'] },
+  { id: 'olive',    label: 'Олива',    bg: '#EEECDC', swatch: ['#EEECDC', '#65713A', '#A88A38'] },
   { id: 'night',    label: 'Ночь',     bg: '#1B1714', swatch: ['#1B1714', '#CC9E72', '#C9A36B'] }
 ];
 const DEFAULT_THEME = 'cream';
@@ -2992,6 +3010,11 @@ function renderHelp() {
       <div class="help-block">
         <h3>Всё хранится у тебя</h3>
         <p>Приложение ничего не отправляет в интернет — прогресс и заметки лежат прямо в браузере на этом устройстве. На другом устройстве будет чистый старт; перенести данные можно через <span class="ic">⚙</span> Настройки → Экспорт и Импорт.</p>
+      </div>
+
+      <div class="help-block">
+        <h3>Оформление</h3>
+        <p>Цвет приложения можно выбрать в <span class="ic">⚙</span> Настройки → «Оформление»: кремовый, тёплая заря, вечерние сумерки, олива или ночной для чтения в темноте. Все они мягкие и спокойные — подбери тот, что приятнее глазу. Выбор запоминается на этом устройстве.</p>
       </div>
 
       <div class="help-block">
