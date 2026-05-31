@@ -90,21 +90,22 @@
     --border: #3A3127;
   }
 
-  /* Олива — землистая олива и мёд. Зелёный и жёлтый, но приглушённые,
-     бумажные, без кича: оливковая роща, старый гербарий. */
+  /* Олива — оливковая бумага с медовым акцентом. Основная область —
+     приглушённый зелёный (фон/поверхности), мёд-янтарь уходит в акценты
+     (круг, заголовки, подписи). Землисто, бумажно, без кича. */
   html[data-theme="olive"] {
-    --bg: #EEECDC;
-    --surface: #FAF8EE;
-    --ink: #25271C;
-    --ink-muted: #767253;
-    --accent: #65713A;
-    --accent-soft: #E2E3C8;
-    --gold: #A88A38;
-    --success: #566B3C;
-    --success-soft: #DCE5C4;
+    --bg: #E5E8CE;
+    --surface: #F3F4E7;
+    --ink: #262819;
+    --ink-muted: #6E6E4A;
+    --accent: #8C6B22;
+    --accent-soft: #EDE0BD;
+    --gold: #AD8E3C;
+    --success: #4E6B3A;
+    --success-soft: #CFE0B0;
     --error: #8E4030;
-    --error-soft: #EEDDD0;
-    --border: #DDDBC0;
+    --error-soft: #EED9CE;
+    --border: #D3D6B6;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1371,7 +1372,7 @@ const THEMES = [
   { id: 'cream',    label: 'Кремовая', bg: '#F5EFE3', swatch: ['#F5EFE3', '#8B5E34', '#B5895A'] },
   { id: 'dawn',     label: 'Заря',     bg: '#F7EBE4', swatch: ['#F7EBE4', '#A65A4C', '#BE8A6C'] },
   { id: 'twilight', label: 'Сумерки',  bg: '#EEE8EC', swatch: ['#EEE8EC', '#7C5E78', '#A98BA0'] },
-  { id: 'olive',    label: 'Олива',    bg: '#EEECDC', swatch: ['#EEECDC', '#65713A', '#A88A38'] },
+  { id: 'olive',    label: 'Олива',    bg: '#E5E8CE', swatch: ['#E5E8CE', '#8C6B22', '#AD8E3C'] },
   { id: 'night',    label: 'Ночь',     bg: '#1B1714', swatch: ['#1B1714', '#CC9E72', '#C9A36B'] }
 ];
 const DEFAULT_THEME = 'cream';
