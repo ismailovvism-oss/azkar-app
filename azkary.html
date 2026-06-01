@@ -759,6 +759,27 @@
     font-weight: 500;
   }
 
+  /* Кнопка «Поделиться» — неброская, внизу карточки зикра. Цвета и шрифт
+     берёт из дизайн-токенов, поэтому одинаково живёт во всех цветовых схемах. */
+  .zikr-share-row { display: flex; justify-content: center; margin: 2px 0 24px; }
+  .zikr-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    color: var(--ink-muted);
+    font-family: var(--body);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    padding: 8px 12px;
+    border-radius: 999px;
+    transition: color 0.15s;
+  }
+  .zikr-share-btn:hover { color: var(--accent); }
+  .zikr-share-icon { font-size: 15px; line-height: 1; }
+
   /* Управление количеством повторов */
   .repeat-line {
     display: flex;
@@ -2705,6 +2726,10 @@ function renderZikr() {
     ${personalCommentBlock}
     ${userNotesBlock}
 
+    <div class="zikr-share-row">
+      <button class="zikr-share-btn" id="zikr-share" aria-label="Поделиться зикром">${SHARE_BTN_INNER}</button>
+    </div>
+
     <div class="zikr-nav">
       <button class="nav-btn" id="prev-btn" ${isFirst ? 'disabled' : ''}>← Пред</button>
       <button class="nav-btn" id="next-btn">${isLast ? 'К разделу →' : 'След →'}</button>
@@ -2721,6 +2746,7 @@ function renderZikr() {
   document.getElementById('tapper').addEventListener('click', onTap);
   document.getElementById('prev-btn').addEventListener('click', goPrev);
   document.getElementById('next-btn').addEventListener('click', goNext);
+  document.getElementById('zikr-share').addEventListener('click', () => shareZikr(item));
 
   // Pencil + сброс счётчика
   document.getElementById('edit-repeat').addEventListener('click', () => {
@@ -2839,6 +2865,71 @@ function attachTapCounter(el) {
   });
   // При прокрутке браузер обычно шлёт pointercancel вместо pointerup — сбросим.
   el.addEventListener('pointercancel', () => { tracking = false; });
+}
+
+// ----- ПОДЕЛИТЬСЯ ЗИКРОМ -----
+// Кнопка «Поделиться» — это <button>, поэтому уже попадает под TAP_EXCLUDE_SELECTOR
+// ('button, …') и не засчитывает повтор ни в одной зоне тапа (включая «весь экран»).
+const SHARE_LINK = 'https://azkar-app.netlify.app';
+const SHARE_BTN_INNER = '<span class="zikr-share-icon" aria-hidden="true">↗</span> Поделиться';
+
+// Текст для шаринга — только содержание зикра, БЕЗ шарха (comment). Арабский
+// передаётся как есть, в логическом порядке (не реверсим). title и source —
+// опциональны, добавляются только если заданы.
+function buildShareText(item) {
+  const parts = [];
+  if (item.title && item.title.trim()) parts.push(item.title.trim());
+  parts.push(item.arabic);
+  parts.push(item.transliteration);
+  parts.push(item.translation);
+  if (item.source && item.source.trim()) parts.push('Источник: ' + item.source.trim());
+  parts.push('Читать с разъяснением: ' + SHARE_LINK);
+  return parts.join('\n\n');
+}
+
+function shareZikr(item) {
+  const text = buildShareText(item);
+  // Web Share API — родной системный диалог «Поделиться».
+  if (navigator.share) {
+    navigator.share({ text }).catch(() => { /* пользователь отменил — молча */ });
+    return;
+  }
+  // Fallback: копируем в буфер с тихим подтверждением на самой кнопке.
+  copyTextToClipboard(text).then((ok) => flashShareLabel(ok ? 'Скопировано' : 'Не удалось'));
+}
+
+// Копирование в буфер: Clipboard API, при недоступности — скрытый textarea + execCommand.
+// Возвращает Promise<boolean>.
+function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
+    }
+  } catch (e) { /* провалимся в запасной путь */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'absolute';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand && document.execCommand('copy');
+    document.body.removeChild(ta);
+    return Promise.resolve(!!ok);
+  } catch (e) { return Promise.resolve(false); }
+}
+
+// Тихое подтверждение: на 1.6с меняем подпись кнопки, затем возвращаем исходную.
+function flashShareLabel(msg) {
+  const btn = document.getElementById('zikr-share');
+  if (!btn) return;
+  btn.innerHTML = '<span class="zikr-share-icon" aria-hidden="true">✓</span> ' + esc(msg);
+  clearTimeout(flashShareLabel._t);
+  flashShareLabel._t = setTimeout(() => {
+    const b = document.getElementById('zikr-share');
+    if (b) b.innerHTML = SHARE_BTN_INNER;
+  }, 1600);
 }
 
 // Подгоняет высоту textarea под содержимое.
