@@ -1352,7 +1352,7 @@
 // ============================================================
 // Версия схемы данных в localStorage. Меняется при структурных миграциях
 // (см. maybeMigrate и паттерн preMigrationBackup.vN в CLAUDE.md).
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const state = {
   // loading | home | section | zikr | letter | help | settings | archive | error | enterName | changeName
@@ -1579,6 +1579,7 @@ async function init() {
   }
   const cv = validateContent(contentData);
   if (cv) return fail('content.json некорректен', cv + '\n\nПроверь схему в CLAUDE.md или README.md.');
+  resolveContentRefs(contentData);   // azkars + order → section.items (привычная форма для рендера)
   state.content = contentData;
 
   // Манифест с правильным start_url (с ?u=) — до возможного экрана ввода имени,
@@ -1611,13 +1612,15 @@ function runPostNameInit() {
   // Чистим бэкапы миграций старше 30 дней.
   cleanupStaleMigrationBackups();
 
-  // Миграция localStorage с (sectionId, idx) на zikrId — один раз, с pre-backup.
-  // Если pre-backup провалится — миграция не запустится, см. фасад.
+  // Миграции localStorage — по шагам, каждая с pre-backup. Если pre-backup
+  // провалится — соответствующий шаг не запустится (лучше явная ошибка, чем потеря).
+  //   v1→v2: (sectionId, idx) → zikrId.
+  //   v2→v3: переход на составной ключ счётчика {section::azkar} + чистый сброс счётчиков.
   const report = {
     migratedNotes: 0, migratedCustomRepeats: 0, migratedProgress: 0,
-    archivedDuringMigration: 0, archivedDuringOrphanScan: 0
+    archivedDuringMigration: 0, archivedDuringOrphanScan: 0, countersResetV3: 0
   };
-  const migrationFailure = maybeMigrate(report);
+  const migrationFailure = maybeMigrate(report) || maybeMigrateV3(report);
   if (migrationFailure) {
     return fail('Миграция данных невозможна', migrationFailure);
   }
@@ -1670,11 +1673,24 @@ function applyHash() {
       state.currentSectionId = parts[1];
       state.screen = 'section';
     } else if (parts[0] === 'zikr' && parts[1]) {
-      const f = findItemById(parts[1]);
-      if (f) {
-        state.currentSectionId = f.section.id;
-        state.currentItemIndex = f.idx;
-        state.counter = getProgress(f.item.id);
+      // Новый формат: zikr/{sectionId}/{azkarId} (счётчик зависит от раздела).
+      // Запасной путь — старый zikr/{azkarId}: берём первое вхождение зикра.
+      let section = null, idx = -1, item = null;
+      if (parts[2]) {
+        section = findSection(parts[1]);
+        if (section) {
+          idx = section.items.findIndex(it => it.id === parts[2]);
+          if (idx >= 0) item = section.items[idx];
+        }
+      }
+      if (!item) {
+        const f = findItemById(parts[2] || parts[1]);
+        if (f) { section = f.section; idx = f.idx; item = f.item; }
+      }
+      if (item) {
+        state.currentSectionId = section.id;
+        state.currentItemIndex = idx;
+        state.counter = getProgress(item.id, section.id);
         state.doneFlash = false;
         state.editingRepeat = false;
         state.commentExpanded = false;
@@ -1703,57 +1719,81 @@ function writeHash(hash) {
   history.pushState(null, '', hash || location.pathname);
 }
 
-// Валидирует content.json: только sections. Поля user/author/letterFromDad
-// больше не ожидаются — если они там есть (от старого формата), молча игнорируем.
+// Валидирует content.json новой схемы (SCHEMA_VERSION 3):
+//   azkars   — плоский словарь id → объект зикра (текст хранится один раз);
+//   sections — массив разделов, каждый со списком ссылок order: [azkarId, …].
+// Один и тот же id может стоять в order нескольких разделов без копирования текста.
+// Поля user/author/letterFromDad не ожидаются — если есть от старого формата, игнорируем.
 function validateContent(data) {
   if (!data || typeof data !== 'object') return 'Корень content.json должен быть объектом.';
+  if (!data.azkars || typeof data.azkars !== 'object' || Array.isArray(data.azkars))
+    return 'Отсутствует или некорректен объект azkars в content.json.';
+  const azkarIds = Object.keys(data.azkars);
+  if (azkarIds.length === 0) return 'Объект azkars пуст.';
+
+  // 1. Проверяем каждый зикр в azkars.
+  for (const key of azkarIds) {
+    const it = data.azkars[key];
+    const where = `azkars["${key}"]`;
+    if (!it || typeof it !== 'object') return `${where}: должен быть объектом.`;
+    if (typeof it.id !== 'string' || !it.id.trim())
+      return `${where}: отсутствует обязательное поле id (непустая строка).`;
+    if (it.id !== key)
+      return `${where}: ключ не совпадает с полем id («${it.id}»). Они должны быть идентичны.`;
+    if (it.title != null && typeof it.title !== 'string')
+      return `${where}: поле title должно быть строкой.`;
+    for (const f of ['arabic', 'transliteration', 'translation']) {
+      if (typeof it[f] !== 'string' || !it[f].trim())
+        return `${where}: отсутствует или пустое поле ${f}.`;
+    }
+    if (typeof it.repeat !== 'number' || it.repeat < 1 || !Number.isFinite(it.repeat))
+      return `${where}: поле repeat должно быть положительным числом.`;
+    if (it.source != null && typeof it.source !== 'string')
+      return `${where}: поле source должно быть строкой.`;
+    if (it.tags != null) {
+      if (!Array.isArray(it.tags))
+        return `${where}: поле tags должно быть массивом строк.`;
+      for (let ti = 0; ti < it.tags.length; ti++)
+        if (typeof it.tags[ti] !== 'string')
+          return `${where}: tags[${ti}] должен быть строкой.`;
+    }
+    if (it.comment != null && typeof it.comment !== 'string')
+      return `${where}: поле comment должно быть строкой.`;
+  }
+
+  // 2. Проверяем разделы и их ссылки order.
   if (!Array.isArray(data.sections) || data.sections.length === 0)
     return 'Отсутствует или пуст массив sections в content.json.';
-
-  // Для проверки уникальности item.id по всему файлу.
-  const seenIds = new Map();   // id → "section/idx"
-
+  const seenSectionIds = new Set();
   for (let si = 0; si < data.sections.length; si++) {
     const s = data.sections[si];
     if (!s.id || typeof s.id !== 'string')
       return `sections[${si}]: отсутствует строковое поле id.`;
+    if (seenSectionIds.has(s.id))
+      return `Дублирующийся id раздела «${s.id}».`;
+    seenSectionIds.add(s.id);
     if (!s.title || typeof s.title !== 'string')
       return `sections[${si}] (${s.id}): отсутствует строковое поле title.`;
-    if (!Array.isArray(s.items) || s.items.length === 0)
-      return `sections[${si}] (${s.id}): отсутствует или пуст массив items.`;
-    for (let ii = 0; ii < s.items.length; ii++) {
-      const it = s.items[ii];
-      const where = `sections[${si}].items[${ii}]`;
-      if (typeof it.id !== 'string' || !it.id.trim())
-        return `${where}: отсутствует обязательное поле id (непустая строка).`;
-      const prev = seenIds.get(it.id);
-      if (prev) {
-        return `Дублирующийся ID «${it.id}»: используется в ${prev} и в ${s.id}#${ii}.`;
-      }
-      seenIds.set(it.id, `${s.id}#${ii}`);
-      if (it.title != null && typeof it.title !== 'string')
-        return `${where} (id «${it.id}»): поле title должно быть строкой.`;
-      for (const f of ['arabic', 'transliteration', 'translation']) {
-        if (typeof it[f] !== 'string' || !it[f].trim())
-          return `${where} (id «${it.id}»): отсутствует или пустое поле ${f}.`;
-      }
-      if (typeof it.repeat !== 'number' || it.repeat < 1 || !Number.isFinite(it.repeat))
-        return `${where} (id «${it.id}»): поле repeat должно быть положительным числом.`;
-      if (it.source != null && typeof it.source !== 'string')
-        return `${where} (id «${it.id}»): поле source должно быть строкой.`;
-      if (it.tags != null) {
-        if (!Array.isArray(it.tags))
-          return `${where} (id «${it.id}»): поле tags должно быть массивом строк.`;
-        for (let ti = 0; ti < it.tags.length; ti++) {
-          if (typeof it.tags[ti] !== 'string')
-            return `${where} (id «${it.id}»): tags[${ti}] должен быть строкой.`;
-        }
-      }
-      if (it.comment != null && typeof it.comment !== 'string')
-        return `${where} (id «${it.id}»): поле comment должно быть строкой.`;
+    if (!Array.isArray(s.order) || s.order.length === 0)
+      return `sections[${si}] (${s.id}): отсутствует или пуст массив order.`;
+    for (let oi = 0; oi < s.order.length; oi++) {
+      const ref = s.order[oi];
+      if (typeof ref !== 'string')
+        return `sections[${si}] (${s.id}).order[${oi}]: ссылка должна быть строкой-id.`;
+      if (!data.azkars[ref])
+        return `sections[${si}] (${s.id}).order[${oi}]: ссылка «${ref}» не найдена в azkars.`;
     }
   }
   return null;
+}
+
+// Резолв ссылок: после валидации собираем section.items из order+azkars, чтобы
+// весь код рендера/навигации продолжал работать с привычным section.items[idx].
+// Объекты зикров — общие ссылки (read-only); один зикр в нескольких разделах не дублируется.
+function resolveContentRefs(content) {
+  content.sections.forEach(s => {
+    s.items = s.order.map(id => content.azkars[id]);
+  });
 }
 
 // Валидирует personal/*.json. Два режима: family (требует user.name) и public (имя может быть пустым).
@@ -1872,9 +1912,14 @@ function lsSet(key, val) {
 
 // === Ключи и хелперы пользовательских данных ===
 // Адресация по уникальному zikrId — устойчива к перестановке зикров.
-function progressKey(zikrId, date) {
-  return `azkary.${getUserSlug()}.progress.${date || todayKey()}.${zikrId}`;
+// Счётчик прогресса адресуется ПАРОЙ (раздел, зикр): один зикр в разных разделах
+// имеет независимые счётчики. Ключ — `progress.{дата}.{sectionId}::{azkarId}`.
+// Разделитель `::` в id не встречается (id вида morning-001, разделы — morning).
+function progressKey(zikrId, sectionId, date) {
+  return `azkary.${getUserSlug()}.progress.${date || todayKey()}.${sectionId}::${zikrId}`;
 }
+// Заметка и кастомный повтор — свойства самого зикра, общие для всех разделов:
+// адресуются только по azkarId (при миграции на v3 НЕ сбрасываются).
 function customRepeatKey(zikrId) {
   return `azkary.${getUserSlug()}.customRepeat.${zikrId}`;
 }
@@ -1882,8 +1927,8 @@ function userNoteKey(zikrId) {
   return `azkary.${getUserSlug()}.note.${zikrId}`;
 }
 
-function getProgress(zikrId)          { return lsGet(progressKey(zikrId), 0); }
-function setProgress(zikrId, n)       { lsSet(progressKey(zikrId), n); }
+function getProgress(zikrId, sectionId)    { return lsGet(progressKey(zikrId, sectionId), 0); }
+function setProgress(zikrId, sectionId, n) { lsSet(progressKey(zikrId, sectionId), n); }
 function getCustomRepeat(zikrId) {
   const v = lsGet(customRepeatKey(zikrId), null);
   return (typeof v === 'number' && v >= 1) ? v : null;
@@ -1955,15 +2000,15 @@ function clearKeysByPrefix(prefix) {
     return keys.length;
   } catch (e) { return 0; }
 }
-function resetZikrProgress(zikrId) {
-  try { localStorage.removeItem(progressKey(zikrId)); } catch (e) {}
+function resetZikrProgress(zikrId, sectionId) {
+  try { localStorage.removeItem(progressKey(zikrId, sectionId)); } catch (e) {}
 }
 function resetSectionProgress(sectionId) {
-  // Новая адресация: ключ не содержит sectionId, поэтому идём по items раздела.
+  // Сбрасываем счётчики ИМЕННО этого раздела (ключ теперь содержит sectionId).
   const section = findSection(sectionId);
   if (!section) return;
   section.items.forEach(it => {
-    try { localStorage.removeItem(progressKey(it.id)); } catch (e) {}
+    try { localStorage.removeItem(progressKey(it.id, sectionId)); } catch (e) {}
   });
 }
 function resetTodayProgress() {
@@ -1984,7 +2029,7 @@ function sectionStats(section) {
   for (let i = 0; i < section.items.length; i++) {
     const it = section.items[i];
     const target = getEffectiveRepeat(it.id, it.repeat);
-    if (getProgress(it.id) >= target) done++;
+    if (getProgress(it.id, section.id) >= target) done++;
   }
   return { done, total: section.items.length };
 }
@@ -2014,7 +2059,8 @@ function schemaVersionKey() { return `azkary.${getUserSlug()}.schemaVersion`; }
 
 function anyReportNonzero(r) {
   return r.migratedNotes + r.migratedCustomRepeats + r.migratedProgress
-       + r.archivedDuringMigration + r.archivedDuringOrphanScan > 0;
+       + r.archivedDuringMigration + r.archivedDuringOrphanScan
+       + (r.countersResetV3 || 0) > 0;
 }
 
 function cleanupStaleMigrationBackups() {
@@ -2048,9 +2094,11 @@ function parseLegacyKey(k, slug) {
   return { kind: m[1], sectionId: m[2], idx: parseInt(m[3], 10) };
 }
 
-// Возвращает null при успехе или строку с описанием ошибки, если бэкап не удался.
+// ШАГ v1→v2: миграция ключей со старого формата (sectionId, idx) на zikrId.
+// Запускается только если версия пользователя < 2. Возвращает null при успехе
+// или строку с описанием ошибки, если бэкап не удался.
 function maybeMigrate(report) {
-  if (lsGet(schemaVersionKey(), 0) >= SCHEMA_VERSION) return null;
+  if (lsGet(schemaVersionKey(), 0) >= 2) return null;
 
   const slug = getUserSlug();
   const userPrefix = `azkary.${slug}.`;
@@ -2073,7 +2121,7 @@ function maybeMigrate(report) {
       const v = localStorage.getItem(k);
       if (v != null) snapshotKeys[k] = v;
     });
-    const backupKey = `azkary.${slug}.preMigrationBackup.v${SCHEMA_VERSION}`;
+    const backupKey = `azkary.${slug}.preMigrationBackup.v2`;
     const ok = lsSet(backupKey, {
       createdAt: new Date().toISOString(),
       schemaVersionBefore: lsGet(schemaVersionKey(), 0),
@@ -2145,7 +2193,53 @@ function maybeMigrate(report) {
     lsSet(`azkary.${slug}.archive`, archive);
   }
 
-  lsSet(schemaVersionKey(), SCHEMA_VERSION);
+  lsSet(schemaVersionKey(), 2);
+  return null;
+}
+
+// ШАГ v2→v3: переход на составной ключ счётчика {sectionId::azkarId}. Старые
+// счётчики не маппятся — делаем чистый сброс (одобрено). Сбрасываются ТОЛЬКО
+// счётчики прогресса; заметки, кастомные повторы, тема и зона тапа сохраняются.
+// Возвращает null при успехе или строку-ошибку, если pre-backup не удался.
+function maybeMigrateV3(report) {
+  if (lsGet(schemaVersionKey(), 0) >= 3) return null;
+
+  const slug = getUserSlug();
+  const userPrefix = `azkary.${slug}.`;
+
+  // Собираем все ключи пользователя и пишем pre-migration backup ДО изменений.
+  const allKeys = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(userPrefix)) allKeys.push(k);
+    }
+  } catch (e) {
+    return 'Не удалось прочитать localStorage. Возможно браузер запретил доступ к хранилищу.';
+  }
+  if (allKeys.length > 0) {
+    const snapshotKeys = {};
+    allKeys.forEach(k => {
+      const v = localStorage.getItem(k);
+      if (v != null) snapshotKeys[k] = v;
+    });
+    const backupKey = `azkary.${slug}.preMigrationBackup.v3`;
+    const ok = lsSet(backupKey, {
+      createdAt: new Date().toISOString(),
+      schemaVersionBefore: lsGet(schemaVersionKey(), 0),
+      keys: snapshotKeys
+    });
+    if (!ok) {
+      return 'Не удалось создать резервную копию данных перед миграцией (возможно, переполнено хранилище браузера). Чтобы не потерять заметки, миграция отменена. Освободите место в localStorage и перезагрузите страницу.';
+    }
+  }
+
+  // Чистый сброс счётчиков: удаляем ТОЛЬКО ключи с префиксом progress.
+  // (заметки .note., кастом-повторы .customRepeat., тема/зона — другие префиксы, не задеваются).
+  const n = clearKeysByPrefix(`azkary.${slug}.progress.`);
+  report.countersResetV3 = (report.countersResetV3 || 0) + n;
+
+  lsSet(schemaVersionKey(), 3);
   return null;
 }
 
@@ -2153,8 +2247,10 @@ function maybeMigrate(report) {
 // note/customRepeat/progress. Запускается на каждом старте.
 function processOrphans(report) {
   const slug = getUserSlug();
-  const currentIds = new Set();
-  state.content.sections.forEach(s => s.items.forEach(it => currentIds.add(it.id)));
+  // Актуальные id зикров — это ключи azkars (текст хранится там, один раз).
+  const currentIds = new Set(Object.keys(state.content.azkars));
+  // Актуальные id разделов — для разбора составного ключа счётчика.
+  const currentSectionIds = new Set(state.content.sections.map(s => s.id));
 
   const prevSnapshot = lsGet(`azkary.${slug}.contentSnapshot`, {}) || {};
   const archive = lsGet(`azkary.${slug}.archive`, []) || [];
@@ -2192,14 +2288,18 @@ function processOrphans(report) {
         try { localStorage.removeItem(k); } catch (e) {}
       }
     } else if (k.startsWith(progressPrefix)) {
-      // progress.YYYY-MM-DD.<id>
+      // Новый формат: progress.YYYY-MM-DD.<sectionId>::<azkarId>
       const tail = k.slice(progressPrefix.length);
-      const m = tail.match(/^(\d{4}-\d{2}-\d{2})\.(.+)$/);
-      if (m && !currentIds.has(m[2])) {
-        const b = bucket(m[2]);
-        b.progress = b.progress || {};
-        b.progress[m[1]] = lsGet(k, 0);
-        try { localStorage.removeItem(k); } catch (e) {}
+      const m = tail.match(/^(\d{4}-\d{2}-\d{2})\.(.+)::(.+)$/);
+      if (m) {
+        const date = m[1], sectionId = m[2], azkarId = m[3];
+        // Осиротело, если исчез сам зикр ИЛИ раздел, в котором он считался.
+        if (!currentIds.has(azkarId) || !currentSectionIds.has(sectionId)) {
+          const b = bucket(azkarId);
+          b.progress = b.progress || {};
+          b.progress[`${date} · ${sectionId}`] = lsGet(k, 0);
+          try { localStorage.removeItem(k); } catch (e) {}
+        }
       }
     }
   });
@@ -2476,18 +2576,24 @@ function renderMigrationBannerHtml() {
   const r = lsGet(`azkary.${slug}.lastMigrationReport.v${SCHEMA_VERSION}`, null);
   if (!r || !anyReportNonzero(r)) return '';
   const archiveTotal = (r.archivedDuringMigration || 0) + (r.archivedDuringOrphanScan || 0);
+  const countersReset = r.countersResetV3 || 0;
   const lines = [];
+  if (countersReset)            lines.push('Из-за улучшения структуры разделов счётчики повторов сброшены.');
   if (r.migratedNotes)          lines.push(`Перенесено заметок: ${r.migratedNotes}`);
   if (r.migratedCustomRepeats)  lines.push(`Перенесено настроек повторов: ${r.migratedCustomRepeats}`);
   if (r.migratedProgress)       lines.push(`Перенесено счётчиков прогресса: ${r.migratedProgress}`);
   if (archiveTotal)             lines.push(`Записей в архив: ${archiveTotal}`);
   const archiveHint = archiveTotal > 0 ? ' Подробности — в Настройках → Архив.' : '';
+  // Если сбрасывали счётчики — честно говорим, что именно сохранилось.
+  const foot = countersReset
+    ? `Заметки и настройки сохранены.${archiveHint}`
+    : `Все ваши данные сохранены.${archiveHint}`;
   return `
     <div class="migration-banner">
       <button class="migration-banner-close" id="migration-banner-close" aria-label="Закрыть">×</button>
       <div class="migration-banner-title">ℹ Приложение обновлено</div>
       <ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
-      <div class="migration-banner-foot">Все ваши данные сохранены.${archiveHint}</div>
+      <div class="migration-banner-foot">${foot}</div>
     </div>`;
 }
 
@@ -2506,7 +2612,7 @@ function renderSection() {
   const sub = s.subtitle ? `<div class="subtitle">${esc(s.subtitle)}</div>` : '';
   const items = s.items.map((it, idx) => {
     const target = getEffectiveRepeat(it.id, it.repeat);
-    const done = getProgress(it.id) >= target;
+    const done = getProgress(it.id, s.id) >= target;
     const hasNote = hasUserNote(it.id);
     const custom = getCustomRepeat(it.id);
     const preview = it.transliteration.length > 70
@@ -2566,14 +2672,14 @@ function enterZikr() {
   const s = findSection(state.currentSectionId);
   const idx = state.currentItemIndex;
   const item = s.items[idx];
-  state.counter = getProgress(item.id);
+  state.counter = getProgress(item.id, s.id);
   state.doneFlash = false;
   state.editingRepeat = false;
   state.commentExpanded = false;
   state.personalCommentExpanded = false;
   state.notesEditing = false;
   state.screen = 'zikr';
-  writeHash('#zikr/' + item.id);
+  writeHash('#zikr/' + s.id + '/' + item.id);
   render();
 }
 
@@ -2754,7 +2860,7 @@ function renderZikr() {
     render();
   });
   document.getElementById('reset-counter').addEventListener('click', () => {
-    resetZikrProgress(item.id);
+    resetZikrProgress(item.id, s.id);
     state.counter = 0;
     state.doneFlash = false;
     if (state.autoAdvanceTimer) { clearTimeout(state.autoAdvanceTimer); state.autoAdvanceTimer = null; }
@@ -2970,7 +3076,7 @@ function onTap() {
   const wasAtTarget = state.counter >= target;
 
   state.counter += 1;
-  setProgress(item.id, state.counter);
+  setProgress(item.id, s.id, state.counter);
 
   // Достигли цели впервые в этом сеансе — двойная вибрация, подсветка, автопереход.
   if (!wasAtTarget && state.counter >= target) {
