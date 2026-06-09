@@ -123,6 +123,224 @@
   button { font-family: inherit; cursor: pointer; }
   #app { max-width: 600px; margin: 0 auto; }
 
+  /* === APP-BAR (тихая полоса-шапка) === */
+  /* Выровнена по той же 600px-колонке, что и #app. Левый слот — задел под
+     будущую кнопку панели разделов, поэтому версия прижата вправо и не
+     занимает всю ширину. На существующих токенах — корректна во всех темах. */
+  .app-bar {
+    max-width: 600px;
+    margin: 0 auto 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+  }
+  .app-bar[hidden] { display: none; }
+  .app-bar-left { flex: 0 0 auto; min-width: 24px; display: flex; align-items: center; gap: 9px; }
+  .app-bar-right { flex: 0 0 auto; }
+  .version-badge {
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    color: var(--ink-muted);
+    font-family: var(--body);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    opacity: 0.7;
+    transition: color 0.15s, opacity 0.15s;
+  }
+  .version-badge:hover { color: var(--accent); opacity: 1; }
+
+  /* Кнопка вызова панели разделов (☰) в левом слоте шапки. В стиле .gear-btn —
+     та же круглая рамка и приглушённый цвет. */
+  .nav-toggle {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-muted);
+    font-size: 15px;
+    line-height: 1;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .nav-toggle:hover { border-color: var(--gold); color: var(--accent); }
+
+  /* Одноразовая наводка на кнопку ☰ до первого открытия панели: тихий бублик
+     «Разделы →» рядом с кнопкой + мягкий охристый пульс самой кнопки. Исчезает
+     навсегда после первого использования (флаг azkary.navHintSeen). */
+  .nav-hint {
+    font-family: var(--body);
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: none;
+    border-radius: 999px;
+    padding: 5px 11px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    animation: navHintIn 0.4s ease both;
+  }
+  @keyframes navHintIn { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+  /* Пульс-кольцо вокруг кнопки. Сдержанно: низкая непрозрачность, медленно. */
+  .nav-toggle.is-hinting { position: relative; border-color: var(--gold); color: var(--accent); }
+  .nav-toggle.is-hinting::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 999px;
+    border: 1px solid var(--gold);
+    opacity: 0;
+    animation: navHintPulse 2.4s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes navHintPulse {
+    0%   { transform: scale(0.9); opacity: 0; }
+    35%  { opacity: 0.55; }
+    100% { transform: scale(1.5); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-hint { animation: none; }
+    .nav-toggle.is-hinting::after { animation: none; opacity: 0; }
+  }
+
+  /* === NAV PANEL (выпадающая панель разделов) === */
+  /* Затемнение позади панели. Нейтральное (работает и на светлых темах,
+     и на тёмной night). Плавное появление через opacity. */
+  .nav-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.32);
+    z-index: 50;
+    opacity: 0;
+    transition: opacity 0.26s ease;
+  }
+  .nav-overlay[hidden] { display: none; }
+  .nav-overlay.is-open { opacity: 1; }
+
+  /* Сама панель — слева, ограниченной ширины (на широких экранах НЕ во всю
+     ширину: min(82vw, 300px)). Выезжает трансформацией. */
+  .nav-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: min(82vw, 300px);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 0.26s ease;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 22px 0 24px;
+  }
+  .nav-panel[hidden] { display: none; }
+  .nav-panel.is-open { transform: translateX(0); }
+  .nav-panel-title {
+    font-family: var(--display);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    padding: 0 22px;
+    margin-bottom: 14px;
+  }
+  .nav-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-left: 3px solid transparent;
+    padding: 12px 22px;
+    font-family: var(--display);
+    font-size: 19px;
+    color: var(--ink);
+    line-height: 1.3;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-item:hover { color: var(--accent); }
+  .nav-item.is-current {
+    background: var(--accent-soft);
+    border-left-color: var(--gold);
+    color: var(--accent);
+  }
+  .nav-item-sub { font-family: var(--body); font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+  .nav-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 10px 22px 12px;
+  }
+  /* Сдержанность: при предпочтении «меньше движения» — без анимации выезда. */
+  @media (prefers-reduced-motion: reduce) {
+    .nav-overlay, .nav-panel { transition: none; }
+  }
+
+  /* === WHATSNEW (Что нового) === */
+  .whatsnew-version { margin-bottom: 28px; }
+  .whatsnew-version-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .whatsnew-version-num {
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 600;
+    font-style: italic;
+    color: var(--ink);
+  }
+  .whatsnew-version-date { color: var(--ink-muted); font-size: 13px; }
+  .whatsnew-changes { list-style: none; padding: 0; margin: 0; }
+  .whatsnew-changes li {
+    position: relative;
+    padding-left: 20px;
+    margin-bottom: 10px;
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  .whatsnew-changes li::before {
+    content: '·';
+    position: absolute;
+    left: 4px;
+    color: var(--gold);
+    font-weight: 700;
+  }
+  .whatsnew-upcoming {
+    margin-top: 8px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .whatsnew-upcoming h3 {
+    font-family: var(--display);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 0 0 14px;
+  }
+  .whatsnew-upcoming ul { list-style: none; padding: 0; margin: 0; }
+  .whatsnew-upcoming li {
+    position: relative;
+    padding-left: 20px;
+    margin-bottom: 10px;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+  .whatsnew-upcoming li::before {
+    content: '·';
+    position: absolute;
+    left: 4px;
+    color: var(--ink-muted);
+  }
+
   .muted { color: var(--ink-muted); }
   .center { text-align: center; }
 
@@ -1344,6 +1562,18 @@
 </style>
 </head>
 <body>
+<!-- Тихая полоса-шапка над контентом, видна на всех экранах. Левый слот
+     зарезервирован под будущую кнопку вызова панели разделов; правый —
+     индикатор версии (открывает «Что нового»). Содержимое рисует renderAppBar(). -->
+<div id="app-bar" class="app-bar" hidden>
+  <div class="app-bar-left"><!-- кнопку ☰ вызова панели разделов рисует renderAppBar() --></div>
+  <div class="app-bar-right"></div>
+</div>
+<!-- Выпадающая панель навигации по разделам. Затемнённый фон + панель слева.
+     По умолчанию скрыты; открытие/закрытие — openNav()/closeNavVisual().
+     Содержимое строит renderNavPanel() при открытии (свежая подсветка текущего). -->
+<div id="nav-overlay" class="nav-overlay" hidden></div>
+<aside id="nav-panel" class="nav-panel" hidden aria-hidden="true" aria-label="Разделы"></aside>
 <div id="app"><div class="loading">…</div></div>
 
 <script>
@@ -1355,9 +1585,12 @@
 const SCHEMA_VERSION = 3;
 
 const state = {
-  // loading | home | section | zikr | letter | help | settings | archive | error | enterName | changeName
+  // loading | home | section | zikr | letter | help | settings | archive | error | enterName | changeName | whatsnew
   screen: 'loading',
   helpFrom: 'home',                  // куда вернуться с экрана «Как пользоваться» (home | settings)
+  whatsnew: null,                    // пользовательский changelog из whatsnew.json (или null, если не загрузился)
+  whatsnewFrom: '',                  // прежний хэш — куда вернуться с экрана «Что нового»
+  navOpen: false,                    // открыта ли панель навигации по разделам (runtime, не хранится в LS)
   prefaceExpanded: false,            // длинное предисловие на главной развёрнуто (публичный режим)
   content: null,             // общие зикры — { sections: [...] } из content.json
   personal: null,            // личное — { mode, user, author, letter, personalComments } из personal/*.json
@@ -1464,7 +1697,7 @@ function setTapZone(z) {
 // (кнопки, ссылки, теги, поле заметок и т.п.). Используется во всех зонах, кроме
 // круга. closest() ловит и попадание во вложенный текст интерактивного элемента.
 const TAP_EXCLUDE_SELECTOR =
-  'button, a, textarea, input, select, label, [role="button"], .tag-pill, .user-notes';
+  'button, a, textarea, input, select, label, [role="button"], .tag-pill, .user-notes, .version-badge, .app-bar, .nav-toggle, .nav-panel, .nav-overlay';
 
 // ============================================================
 // ЗАГРУЗКА И ВАЛИДАЦИЯ
@@ -1582,6 +1815,20 @@ async function init() {
   resolveContentRefs(contentData);   // azkars + order → section.items (привычная форма для рендера)
   state.content = contentData;
 
+  // Пользовательский changelog для экрана «Что нового». Нефатально: если файла
+  // нет или JSON битый — индикатор версии в шапке просто не покажется, остальное
+  // приложение работает как обычно. Источник истины по номеру версии —
+  // whatsnew.json.currentVersion (в коде версия не дублируется).
+  try {
+    const wn = await loadJson('whatsnew.json');
+    if (wn && typeof wn.currentVersion === 'string' && Array.isArray(wn.versions)) {
+      wn.upcoming = Array.isArray(wn.upcoming) ? wn.upcoming : [];
+      state.whatsnew = wn;
+    }
+  } catch (e) {
+    state.whatsnew = null;   // тихо: «Что нового» — не критичная функция
+  }
+
   // Манифест с правильным start_url (с ?u=) — до возможного экрана ввода имени,
   // чтобы установка работала и оттуда. Имя обновим ещё раз в runPostNameInit.
   setupDynamicManifest();
@@ -1636,8 +1883,22 @@ function runPostNameInit() {
   cleanupOldProgress();
   applyHash();
   window.addEventListener('hashchange', applyHash);
-  window.addEventListener('popstate', applyHash);
+  window.addEventListener('popstate', onPopState);
+  // Escape закрывает открытую панель навигации (через тот же путь, что и «Назад»).
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.navOpen) history.back();
+  });
   render();
+}
+
+// Перехват «Назад» (системная/браузерная кнопка). Если открыта панель навигации —
+// гасим её и НЕ навигируем (приоритетный перехват). Запись в history добавляется
+// при открытии панели (openNav), поэтому back её «съедает». Иначе — обычный
+// роутинг по хэшу. На закрытии панели applyHash не зовём — экран (в т.ч. зикр)
+// и прокрутка не сбрасываются.
+function onPopState() {
+  if (state.navOpen) { closeNavVisual(); return; }
+  applyHash();
 }
 
 // ============================================================
@@ -1665,6 +1926,8 @@ function applyHash() {
       state.screen = 'settings';
     } else if (parts[0] === 'help') {
       state.screen = 'help';
+    } else if (parts[0] === 'whatsnew' && state.whatsnew) {
+      state.screen = 'whatsnew';
     } else if (parts[0] === 'feedback' && state.personal && state.personal.feedbackEmail) {
       state.screen = 'feedback';
     } else if (parts[0] === 'change-name' && state.personal && state.personal.mode === 'public') {
@@ -2436,13 +2699,162 @@ function render() {
     case 'archive':    renderArchive(); break;
     case 'enterName':  renderEnterName(); break;
     case 'changeName': renderChangeName(); break;
+    case 'whatsnew':   renderWhatsnew(); break;
     case 'error':      renderError(); break;
     default:           app.innerHTML = '<div class="loading">…</div>';
   }
+  renderAppBar();
   // Прокрутка к началу страницы после каждой перерисовки. Раньше тут стоял
   // window.scrollTo, но из-за `return` в каждом case он не срабатывал — отсюда
   // жалоба «при переходе к следующему зикру страница не вверху».
   try { window.scrollTo(0, 0); } catch (e) { /* nope */ }
+}
+
+// ----- APP-BAR (тихая полоса-шапка над контентом) -----
+// Видна на всех экранах, кроме ввода имени и экрана ошибки. Левый слот — кнопка
+// ☰ вызова панели разделов. Правый — индикатор версии: номер берётся ТОЛЬКО из
+// state.whatsnew.currentVersion (единый источник истины, в коде версия не
+// дублируется). Тап по версии открывает экран «Что нового».
+function renderAppBar() {
+  const bar = document.getElementById('app-bar');
+  if (!bar) return;
+  const left = bar.querySelector('.app-bar-left');
+  const right = bar.querySelector('.app-bar-right');
+  const wn = state.whatsnew;
+  const hideOn = state.screen === 'enterName' || state.screen === 'error';
+  if (!wn || hideOn) {
+    bar.hidden = true;
+    if (left) left.innerHTML = '';
+    if (right) right.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+
+  // Левый слот: кнопка вызова панели разделов. Доступна на всех экранах с шапкой,
+  // включая экран зикра. До первого использования — одноразовая наводка
+  // (пульс кнопки + бублик «Разделы →»), пока пользователь не открыл панель.
+  const hint = navHintActive();
+  left.innerHTML =
+    `<button class="nav-toggle${hint ? ' is-hinting' : ''}" id="open-nav" aria-label="Разделы">☰</button>` +
+    (hint ? `<button class="nav-hint" id="nav-hint" aria-label="Открыть разделы">Разделы →</button>` : '');
+  const navBtn = document.getElementById('open-nav');
+  if (navBtn) navBtn.addEventListener('click', openNav);
+  const hintBtn = document.getElementById('nav-hint');
+  if (hintBtn) hintBtn.addEventListener('click', openNav);
+
+  right.innerHTML =
+    `<button class="version-badge" id="open-whatsnew" aria-label="Что нового">v${esc(wn.currentVersion)}</button>`;
+  const btn = document.getElementById('open-whatsnew');
+  if (btn) btn.addEventListener('click', () => {
+    // Запоминаем полный прежний хэш (а не только имя экрана) — чтобы «Назад»
+    // вернул точно туда же, включая section/{id} и zikr/{sectionId}/{azkarId}.
+    if (state.screen !== 'whatsnew') state.whatsnewFrom = location.hash || '';
+    state.screen = 'whatsnew';
+    writeHash('#whatsnew');
+    render();
+  });
+}
+
+// ----- NAV PANEL (выпадающая панель навигации по разделам) -----
+// Открывается кнопкой ☰ из шапки. Содержит «Главная» + все разделы content.json
+// в авторском порядке (только title, без счётчиков). Подсвечивает текущее место.
+//
+// Перехват «Назад»: при открытии добавляем запись в history (pushState, URL не
+// меняется) — тогда системная кнопка «Назад» гасит панель (onPopState), а не
+// уходит из приложения. Закрытие тапом по фону/Escape тоже идёт через history.back()
+// → onPopState → closeNavVisual (единый путь, без лишнего ре-рендера экрана).
+// Выбор пункта — через replaceState (перезаписываем nav-запись целевым адресом),
+// чтобы не копилась фантомная запись в истории.
+
+function buildNavItems() {
+  const onHome = state.screen === 'home';
+  const curSection = (state.screen === 'section' || state.screen === 'zikr')
+    ? state.currentSectionId : null;
+  const home = `
+    <button class="nav-item nav-home${onHome ? ' is-current' : ''}" data-target="home"
+            ${onHome ? 'aria-current="page"' : ''}>Главная</button>`;
+  const sections = state.content.sections.map(s => {
+    const isCur = s.id === curSection;
+    const sub = s.subtitle ? `<div class="nav-item-sub">${esc(s.subtitle)}</div>` : '';
+    return `
+      <button class="nav-item${isCur ? ' is-current' : ''}" data-section="${esc(s.id)}"
+              ${isCur ? 'aria-current="page"' : ''}>${esc(s.title)}${sub}</button>`;
+  }).join('');
+  return `
+    <div class="nav-panel-title">Разделы</div>
+    ${home}
+    <div class="nav-divider"></div>
+    ${sections}`;
+}
+
+// Активна ли одноразовая наводка на кнопку панели: только если пользователь
+// ещё ни разу не открывал панель и есть разделы, к которым вести.
+function navHintActive() {
+  return !lsGet('azkary.navHintSeen', false)
+    && !!(state.content && state.content.sections && state.content.sections.length);
+}
+
+function openNav() {
+  if (state.navOpen) return;
+  const panel = document.getElementById('nav-panel');
+  const overlay = document.getElementById('nav-overlay');
+  if (!panel || !overlay || !state.content) return;
+  // Первое использование — гасим наводку навсегда и убираем её из шапки.
+  if (navHintActive()) {
+    lsSet('azkary.navHintSeen', true);
+    renderAppBar();
+  }
+  state.navOpen = true;
+  // Запись в history для перехвата «Назад» (URL не меняем).
+  history.pushState({ azkarNav: 1 }, '');
+
+  panel.innerHTML = buildNavItems();
+  // Сначала показать (снять hidden), затем на следующий кадр включить is-open —
+  // иначе transition не проиграется.
+  overlay.hidden = false;
+  panel.hidden = false;
+  panel.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => {
+    overlay.classList.add('is-open');
+    panel.classList.add('is-open');
+  });
+
+  overlay.onclick = () => history.back();   // тап по фону = «Назад» → onPopState закроет
+  panel.querySelectorAll('.nav-item').forEach(it => {
+    it.addEventListener('click', () => {
+      if (it.dataset.target === 'home') navFromPanel('');
+      else navFromPanel('#section/' + it.dataset.section);
+    });
+  });
+}
+
+// Визуальное закрытие панели (без работы с history) — вызывается из onPopState.
+function closeNavVisual() {
+  state.navOpen = false;
+  const panel = document.getElementById('nav-panel');
+  const overlay = document.getElementById('nav-overlay');
+  if (!panel || !overlay) return;
+  overlay.classList.remove('is-open');
+  panel.classList.remove('is-open');
+  panel.setAttribute('aria-hidden', 'true');
+  const hide = () => { overlay.hidden = true; panel.hidden = true; };
+  // Спрятать после анимации; если движение отключено — сразу.
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) hide();
+  else setTimeout(hide, 280);
+}
+
+// Выбор пункта в панели: перезаписываем nav-запись истории целевым адресом и
+// переходим. Панель закрываем мгновенно (без history.back), чтобы не было гонок.
+function navFromPanel(hash) {
+  state.navOpen = false;
+  const panel = document.getElementById('nav-panel');
+  const overlay = document.getElementById('nav-overlay');
+  if (panel) { panel.classList.remove('is-open'); panel.hidden = true; panel.setAttribute('aria-hidden', 'true'); }
+  if (overlay) { overlay.classList.remove('is-open'); overlay.hidden = true; overlay.onclick = null; }
+  // Перезаписываем верхнюю (nav) запись истории целевым хэшем — без фантома.
+  history.replaceState(null, '', hash || location.pathname);
+  applyHash();
 }
 
 // ----- HOME -----
@@ -3230,6 +3642,52 @@ function renderHelp() {
     state.screen = backToSettings ? 'settings' : 'home';
     writeHash(backToSettings ? '#settings' : '');
     render();
+  });
+}
+
+// ----- WHATSNEW (Что нового) -----
+// Пользовательский changelog из whatsnew.json: версии сверху вниз (новые выше —
+// порядок берём как в файле), под каждой дата и список изменений, внизу секция
+// «Скоро» из upcoming. Текст — человеческим языком (без техники). «Назад»
+// возвращает на экран, с которого открыли (или на главную).
+function renderWhatsnew() {
+  const wn = state.whatsnew;
+  if (!wn) { state.screen = 'home'; return render(); }
+
+  const versionsHtml = (wn.versions || []).map(v => {
+    const changes = (v.changes || []).map(c => `<li>${esc(c)}</li>`).join('');
+    const date = v.date ? `<span class="whatsnew-version-date">${esc(v.date)}</span>` : '';
+    return `
+      <div class="whatsnew-version">
+        <div class="whatsnew-version-head">
+          <span class="whatsnew-version-num">${esc(v.version)}</span>
+          ${date}
+        </div>
+        <ul class="whatsnew-changes">${changes}</ul>
+      </div>`;
+  }).join('');
+
+  const upcoming = (wn.upcoming && wn.upcoming.length)
+    ? `<div class="whatsnew-upcoming">
+         <h3>Скоро</h3>
+         <ul>${wn.upcoming.map(u => `<li>${esc(u)}</li>`).join('')}</ul>
+       </div>`
+    : '';
+
+  app.innerHTML = `
+    <button class="back-btn" id="wn-back">← Назад</button>
+    <div class="help-page">
+      <h1 class="settings-title">Что нового</h1>
+      ${versionsHtml}
+      ${upcoming}
+    </div>
+  `;
+  document.getElementById('wn-back').addEventListener('click', () => {
+    // Возврат на прежний экран по сохранённому хэшу: applyHash() сам восстановит
+    // state.screen и нужные поля (раздел/зикр) и перерисует.
+    const prev = state.whatsnewFrom || '';
+    writeHash(prev);
+    applyHash();
   });
 }
 
