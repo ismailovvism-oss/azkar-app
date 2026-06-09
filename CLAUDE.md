@@ -719,8 +719,9 @@ transliteration, translation, repeat, title.
 | `azkary.publicUserName`                        | имя, введённое в публичном режиме           | бессрочно             | «Изменить имя» в ⚙ → Профиль (только в public) |
 | `azkary.theme`                                 | выбранная цветовая схема (`cream`/`dawn`/`twilight`/`olive`/`night`) | бессрочно | «Оформление» в ⚙ |
 | `azkary.tapZone`                               | зона тапа счётчика на экране зикра (`circle`/`arabic`/`translit`/`translation`/`screen`) | бессрочно | «Счётчик» в ⚙ |
+| `azkary.navHintSeen`                           | флаг: пользователь хоть раз открывал панель разделов (гасит одноразовую наводку на ☰) | бессрочно | (служебный, ставится при первом открытии панели) |
 
-`azkary.publicUserName`, `azkary.theme` и `azkary.tapZone` — **slug-независимые** ключи.
+`azkary.publicUserName`, `azkary.theme`, `azkary.tapZone` и `azkary.navHintSeen` — **slug-независимые** ключи.
 `publicUserName` читается и пишется только в публичном режиме; задаёт
 имя, из которого далее вычисляется slug для всех остальных ключей этого
 пользователя. При смене имени через «Изменить имя» приложение пытается

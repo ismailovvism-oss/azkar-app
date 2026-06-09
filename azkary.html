@@ -137,7 +137,7 @@
     min-height: 24px;
   }
   .app-bar[hidden] { display: none; }
-  .app-bar-left { flex: 0 0 auto; min-width: 24px; }
+  .app-bar-left { flex: 0 0 auto; min-width: 24px; display: flex; align-items: center; gap: 9px; }
   .app-bar-right { flex: 0 0 auto; }
   .version-badge {
     background: transparent;
@@ -170,6 +170,45 @@
     transition: border-color 0.15s, color 0.15s;
   }
   .nav-toggle:hover { border-color: var(--gold); color: var(--accent); }
+
+  /* Одноразовая наводка на кнопку ☰ до первого открытия панели: тихий бублик
+     «Разделы →» рядом с кнопкой + мягкий охристый пульс самой кнопки. Исчезает
+     навсегда после первого использования (флаг azkary.navHintSeen). */
+  .nav-hint {
+    font-family: var(--body);
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: none;
+    border-radius: 999px;
+    padding: 5px 11px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    animation: navHintIn 0.4s ease both;
+  }
+  @keyframes navHintIn { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+  /* Пульс-кольцо вокруг кнопки. Сдержанно: низкая непрозрачность, медленно. */
+  .nav-toggle.is-hinting { position: relative; border-color: var(--gold); color: var(--accent); }
+  .nav-toggle.is-hinting::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 999px;
+    border: 1px solid var(--gold);
+    opacity: 0;
+    animation: navHintPulse 2.4s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes navHintPulse {
+    0%   { transform: scale(0.9); opacity: 0; }
+    35%  { opacity: 0.55; }
+    100% { transform: scale(1.5); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-hint { animation: none; }
+    .nav-toggle.is-hinting::after { animation: none; opacity: 0; }
+  }
 
   /* === NAV PANEL (выпадающая панель разделов) === */
   /* Затемнение позади панели. Нейтральное (работает и на светлых темах,
@@ -2692,11 +2731,16 @@ function renderAppBar() {
   bar.hidden = false;
 
   // Левый слот: кнопка вызова панели разделов. Доступна на всех экранах с шапкой,
-  // включая экран зикра.
+  // включая экран зикра. До первого использования — одноразовая наводка
+  // (пульс кнопки + бублик «Разделы →»), пока пользователь не открыл панель.
+  const hint = navHintActive();
   left.innerHTML =
-    `<button class="nav-toggle" id="open-nav" aria-label="Разделы">☰</button>`;
+    `<button class="nav-toggle${hint ? ' is-hinting' : ''}" id="open-nav" aria-label="Разделы">☰</button>` +
+    (hint ? `<button class="nav-hint" id="nav-hint" aria-label="Открыть разделы">Разделы →</button>` : '');
   const navBtn = document.getElementById('open-nav');
   if (navBtn) navBtn.addEventListener('click', openNav);
+  const hintBtn = document.getElementById('nav-hint');
+  if (hintBtn) hintBtn.addEventListener('click', openNav);
 
   right.innerHTML =
     `<button class="version-badge" id="open-whatsnew" aria-label="Что нового">v${esc(wn.currentVersion)}</button>`;
@@ -2743,11 +2787,23 @@ function buildNavItems() {
     ${sections}`;
 }
 
+// Активна ли одноразовая наводка на кнопку панели: только если пользователь
+// ещё ни разу не открывал панель и есть разделы, к которым вести.
+function navHintActive() {
+  return !lsGet('azkary.navHintSeen', false)
+    && !!(state.content && state.content.sections && state.content.sections.length);
+}
+
 function openNav() {
   if (state.navOpen) return;
   const panel = document.getElementById('nav-panel');
   const overlay = document.getElementById('nav-overlay');
   if (!panel || !overlay || !state.content) return;
+  // Первое использование — гасим наводку навсегда и убираем её из шапки.
+  if (navHintActive()) {
+    lsSet('azkary.navHintSeen', true);
+    renderAppBar();
+  }
   state.navOpen = true;
   // Запись в history для перехвата «Назад» (URL не меняем).
   history.pushState({ azkarNav: 1 }, '');
