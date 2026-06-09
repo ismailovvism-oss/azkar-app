@@ -542,6 +542,28 @@
         "occasions-004",
         "occasions-005"
       ]
+    },
+    {
+      "id": "salah-fard",
+      "title": "Фард-намаз (пример)",
+      "subtitle": "Пример пустого раздела",
+      "order": []
+    },
+    {
+      "id": "salah-sunna",
+      "title": "Сунна-намаз (пример)",
+      "order": []
+    }
+  ],
+  "categories": [
+    {
+      "id": "salah",
+      "title": "Намаз",
+      "subtitle": "Зикры, связанные с молитвой (пример категории)",
+      "sections": [
+        "salah-fard",
+        "salah-sunna"
+      ]
     }
   ]
 }
