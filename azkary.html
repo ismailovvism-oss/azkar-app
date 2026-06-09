@@ -123,6 +123,94 @@
   button { font-family: inherit; cursor: pointer; }
   #app { max-width: 600px; margin: 0 auto; }
 
+  /* === APP-BAR (тихая полоса-шапка) === */
+  /* Выровнена по той же 600px-колонке, что и #app. Левый слот — задел под
+     будущую кнопку панели разделов, поэтому версия прижата вправо и не
+     занимает всю ширину. На существующих токенах — корректна во всех темах. */
+  .app-bar {
+    max-width: 600px;
+    margin: 0 auto 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+  }
+  .app-bar[hidden] { display: none; }
+  .app-bar-left { flex: 0 0 auto; min-width: 24px; }
+  .app-bar-right { flex: 0 0 auto; }
+  .version-badge {
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    color: var(--ink-muted);
+    font-family: var(--body);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    opacity: 0.7;
+    transition: color 0.15s, opacity 0.15s;
+  }
+  .version-badge:hover { color: var(--accent); opacity: 1; }
+
+  /* === WHATSNEW (Что нового) === */
+  .whatsnew-version { margin-bottom: 28px; }
+  .whatsnew-version-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .whatsnew-version-num {
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 600;
+    font-style: italic;
+    color: var(--ink);
+  }
+  .whatsnew-version-date { color: var(--ink-muted); font-size: 13px; }
+  .whatsnew-changes { list-style: none; padding: 0; margin: 0; }
+  .whatsnew-changes li {
+    position: relative;
+    padding-left: 20px;
+    margin-bottom: 10px;
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  .whatsnew-changes li::before {
+    content: '·';
+    position: absolute;
+    left: 4px;
+    color: var(--gold);
+    font-weight: 700;
+  }
+  .whatsnew-upcoming {
+    margin-top: 8px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .whatsnew-upcoming h3 {
+    font-family: var(--display);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 0 0 14px;
+  }
+  .whatsnew-upcoming ul { list-style: none; padding: 0; margin: 0; }
+  .whatsnew-upcoming li {
+    position: relative;
+    padding-left: 20px;
+    margin-bottom: 10px;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+  .whatsnew-upcoming li::before {
+    content: '·';
+    position: absolute;
+    left: 4px;
+    color: var(--ink-muted);
+  }
+
   .muted { color: var(--ink-muted); }
   .center { text-align: center; }
 
@@ -1344,6 +1432,13 @@
 </style>
 </head>
 <body>
+<!-- Тихая полоса-шапка над контентом, видна на всех экранах. Левый слот
+     зарезервирован под будущую кнопку вызова панели разделов; правый —
+     индикатор версии (открывает «Что нового»). Содержимое рисует renderAppBar(). -->
+<div id="app-bar" class="app-bar" hidden>
+  <div class="app-bar-left"><!-- зарезервировано под кнопку панели разделов --></div>
+  <div class="app-bar-right"></div>
+</div>
 <div id="app"><div class="loading">…</div></div>
 
 <script>
@@ -1355,9 +1450,11 @@
 const SCHEMA_VERSION = 3;
 
 const state = {
-  // loading | home | section | zikr | letter | help | settings | archive | error | enterName | changeName
+  // loading | home | section | zikr | letter | help | settings | archive | error | enterName | changeName | whatsnew
   screen: 'loading',
   helpFrom: 'home',                  // куда вернуться с экрана «Как пользоваться» (home | settings)
+  whatsnew: null,                    // пользовательский changelog из whatsnew.json (или null, если не загрузился)
+  whatsnewFrom: '',                  // прежний хэш — куда вернуться с экрана «Что нового»
   prefaceExpanded: false,            // длинное предисловие на главной развёрнуто (публичный режим)
   content: null,             // общие зикры — { sections: [...] } из content.json
   personal: null,            // личное — { mode, user, author, letter, personalComments } из personal/*.json
@@ -1464,7 +1561,7 @@ function setTapZone(z) {
 // (кнопки, ссылки, теги, поле заметок и т.п.). Используется во всех зонах, кроме
 // круга. closest() ловит и попадание во вложенный текст интерактивного элемента.
 const TAP_EXCLUDE_SELECTOR =
-  'button, a, textarea, input, select, label, [role="button"], .tag-pill, .user-notes';
+  'button, a, textarea, input, select, label, [role="button"], .tag-pill, .user-notes, .version-badge, .app-bar';
 
 // ============================================================
 // ЗАГРУЗКА И ВАЛИДАЦИЯ
@@ -1582,6 +1679,20 @@ async function init() {
   resolveContentRefs(contentData);   // azkars + order → section.items (привычная форма для рендера)
   state.content = contentData;
 
+  // Пользовательский changelog для экрана «Что нового». Нефатально: если файла
+  // нет или JSON битый — индикатор версии в шапке просто не покажется, остальное
+  // приложение работает как обычно. Источник истины по номеру версии —
+  // whatsnew.json.currentVersion (в коде версия не дублируется).
+  try {
+    const wn = await loadJson('whatsnew.json');
+    if (wn && typeof wn.currentVersion === 'string' && Array.isArray(wn.versions)) {
+      wn.upcoming = Array.isArray(wn.upcoming) ? wn.upcoming : [];
+      state.whatsnew = wn;
+    }
+  } catch (e) {
+    state.whatsnew = null;   // тихо: «Что нового» — не критичная функция
+  }
+
   // Манифест с правильным start_url (с ?u=) — до возможного экрана ввода имени,
   // чтобы установка работала и оттуда. Имя обновим ещё раз в runPostNameInit.
   setupDynamicManifest();
@@ -1665,6 +1776,8 @@ function applyHash() {
       state.screen = 'settings';
     } else if (parts[0] === 'help') {
       state.screen = 'help';
+    } else if (parts[0] === 'whatsnew' && state.whatsnew) {
+      state.screen = 'whatsnew';
     } else if (parts[0] === 'feedback' && state.personal && state.personal.feedbackEmail) {
       state.screen = 'feedback';
     } else if (parts[0] === 'change-name' && state.personal && state.personal.mode === 'public') {
@@ -2436,13 +2549,45 @@ function render() {
     case 'archive':    renderArchive(); break;
     case 'enterName':  renderEnterName(); break;
     case 'changeName': renderChangeName(); break;
+    case 'whatsnew':   renderWhatsnew(); break;
     case 'error':      renderError(); break;
     default:           app.innerHTML = '<div class="loading">…</div>';
   }
+  renderAppBar();
   // Прокрутка к началу страницы после каждой перерисовки. Раньше тут стоял
   // window.scrollTo, но из-за `return` в каждом case он не срабатывал — отсюда
   // жалоба «при переходе к следующему зикру страница не вверху».
   try { window.scrollTo(0, 0); } catch (e) { /* nope */ }
+}
+
+// ----- APP-BAR (тихая полоса-шапка над контентом) -----
+// Видна на всех экранах, кроме ввода имени и экрана ошибки. Левый слот — задел
+// под будущую кнопку вызова панели разделов (пока пуст). Правый — индикатор
+// версии: номер берётся ТОЛЬКО из state.whatsnew.currentVersion (единый источник
+// истины, в коде версия не дублируется). Тап открывает экран «Что нового».
+function renderAppBar() {
+  const bar = document.getElementById('app-bar');
+  if (!bar) return;
+  const right = bar.querySelector('.app-bar-right');
+  const wn = state.whatsnew;
+  const hideOn = state.screen === 'enterName' || state.screen === 'error';
+  if (!wn || hideOn) {
+    bar.hidden = true;
+    if (right) right.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  right.innerHTML =
+    `<button class="version-badge" id="open-whatsnew" aria-label="Что нового">v${esc(wn.currentVersion)}</button>`;
+  const btn = document.getElementById('open-whatsnew');
+  if (btn) btn.addEventListener('click', () => {
+    // Запоминаем полный прежний хэш (а не только имя экрана) — чтобы «Назад»
+    // вернул точно туда же, включая section/{id} и zikr/{sectionId}/{azkarId}.
+    if (state.screen !== 'whatsnew') state.whatsnewFrom = location.hash || '';
+    state.screen = 'whatsnew';
+    writeHash('#whatsnew');
+    render();
+  });
 }
 
 // ----- HOME -----
@@ -3230,6 +3375,52 @@ function renderHelp() {
     state.screen = backToSettings ? 'settings' : 'home';
     writeHash(backToSettings ? '#settings' : '');
     render();
+  });
+}
+
+// ----- WHATSNEW (Что нового) -----
+// Пользовательский changelog из whatsnew.json: версии сверху вниз (новые выше —
+// порядок берём как в файле), под каждой дата и список изменений, внизу секция
+// «Скоро» из upcoming. Текст — человеческим языком (без техники). «Назад»
+// возвращает на экран, с которого открыли (или на главную).
+function renderWhatsnew() {
+  const wn = state.whatsnew;
+  if (!wn) { state.screen = 'home'; return render(); }
+
+  const versionsHtml = (wn.versions || []).map(v => {
+    const changes = (v.changes || []).map(c => `<li>${esc(c)}</li>`).join('');
+    const date = v.date ? `<span class="whatsnew-version-date">${esc(v.date)}</span>` : '';
+    return `
+      <div class="whatsnew-version">
+        <div class="whatsnew-version-head">
+          <span class="whatsnew-version-num">${esc(v.version)}</span>
+          ${date}
+        </div>
+        <ul class="whatsnew-changes">${changes}</ul>
+      </div>`;
+  }).join('');
+
+  const upcoming = (wn.upcoming && wn.upcoming.length)
+    ? `<div class="whatsnew-upcoming">
+         <h3>Скоро</h3>
+         <ul>${wn.upcoming.map(u => `<li>${esc(u)}</li>`).join('')}</ul>
+       </div>`
+    : '';
+
+  app.innerHTML = `
+    <button class="back-btn" id="wn-back">← Назад</button>
+    <div class="help-page">
+      <h1 class="settings-title">Что нового</h1>
+      ${versionsHtml}
+      ${upcoming}
+    </div>
+  `;
+  document.getElementById('wn-back').addEventListener('click', () => {
+    // Возврат на прежний экран по сохранённому хэшу: applyHash() сам восстановит
+    // state.screen и нужные поля (раздел/зикр) и перерисует.
+    const prev = state.whatsnewFrom || '';
+    writeHash(prev);
+    applyHash();
   });
 }
 
